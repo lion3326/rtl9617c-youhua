@@ -23,7 +23,7 @@ fi
 echo "配置校验通过: $(grep '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.*=y' .config)"
 
 # ---- 代理核心检查：这些不该被编进固件，体积大头 ----
-# luci-app-openclash 只装界面，clash 核心本来就不在固件里
+# 只保留 PassWall 界面，clash/xray/sing-box 等核心均不编译
 # passwall 的 INCLUDE_* 若被打开会带入 xray/sing-box 等核心，这里强制校验
 CORE_SYMS=(
   "PACKAGE_luci-app-passwall_INCLUDE_Xray"
@@ -46,7 +46,7 @@ if [ -n "$BAD" ]; then
   echo "::warning::以下 PassWall 核心被意外选中（会增大固件）:${BAD}"
   echo "::warning::如需精简，请确认 configs/common.config 中对应 INCLUDE_*=n"
 else
-  echo "代理核心校验通过：passwall/openclash 均未编译核心（用户自行下载）"
+  echo "代理核心校验通过：passwall 未编译核心（用户自行下载）"
 fi
 
 # 确认 RTL9617C 专用界面插件 + FXS 底层依赖已在 defconfig 展开后的 .config 中
@@ -73,18 +73,22 @@ done
 grep -q "^CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y" .config || \
   echo "::warning::QoS DPI 引擎未启用"
 
-# 确认 ddns-go / adguardhome / ddnsto 已启用
-for p in luci-app-ddns-go luci-app-adguardhome luci-app-ddnsto; do
-  grep -q "^CONFIG_PACKAGE_${p}=y" .config || \
-    echo "::warning::${p} 未启用（检查源码源/包名是否正确）"
+# 确认已移除的插件确实没有被编进固件
+for p in luci-app-openclash luci-app-ddns-go ddns-go luci-app-adguardhome adguardhome \
+         luci-app-ddnsto ddnsto; do
+  grep -q "^CONFIG_PACKAGE_${p}=y" .config && \
+    echo "::warning::${p} 不应被启用（该构建已移除此插件）"
 done
 
-# 确认两个界面包本身已启用
+# 确认 PassWall 界面已启用
 grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config || \
   echo "::warning::luci-app-passwall 界面未启用"
-grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || \
-  echo "::warning::luci-app-openclash 界面未启用"
-
-# 确认 autocore（概览页 CPU 频率/温度）已启用
+# 确认 autocore（概览页 CPU 架构/频率 + getCPUInfo/getTempInfo ubus 权限）已启用
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
-  echo "::warning::autocore 未启用（概览页将不显示 CPU 频率/温度）"
+  echo "::warning::autocore 未启用（概览页将不显示 CPU 架构/频率，且温度 ACL 可能缺失）"
+
+# 确认 LuCI 概述页温度显示所依赖的 ubus 权限已就位
+grep -q 'luci-mod-status-rtl9617c-temp' files/usr/share/rpcd/acl.d/luci-mod-status-rtl9617c-temp.json 2>/dev/null || \
+  echo "::warning::温度显示 ACL 文件缺失"
+[ -x files/sbin/tempinfo ] || \
+  echo "::warning::/sbin/tempinfo 脚本缺失或不可执行，概述页将不显示处理器温度"

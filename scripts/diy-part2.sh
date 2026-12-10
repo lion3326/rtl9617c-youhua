@@ -4,7 +4,8 @@
 #   1) 时区 CST-8 / Asia/Shanghai（含升级保留配置的 uci-defaults）
 #   2) 5G WiFi：CN / auto / HE160（不支持 160MHz 时回落）
 #   3) LuCI 默认语言设为简体中文（zh-cn）
-#   4) 固件版本追加作者与构建时间
+#   4) 概述页处理器温度：确保 /sbin/tempinfo 可执行
+#   5) 固件版本追加作者与构建时间
 #
 # 运行目录：上游源码根目录；时机：.config 已写入、make defconfig 之前。
 # 写入 .config 的 CONFIG_PACKAGE_* 会由随后的 defconfig 展开。
@@ -60,6 +61,16 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/95-language-cn
 echo "✅ uci-defaults 默认语言 -> zh-cn"
+
+# 4. 处理器温度显示：ensure /sbin/tempinfo 在镜像中可执行
+#    files/ 覆盖层由 prepare-config.sh 复制过来；git 可能不保留可执行位，
+#    这里显式 chmod，保证 LuCI 概述页能读到 CPU 温度。
+if [ -f files/sbin/tempinfo ]; then
+  chmod 755 files/sbin/tempinfo
+  echo "✅ files/sbin/tempinfo 可执行位已设置"
+else
+  echo "::warning::files/sbin/tempinfo 不存在，概述页温度将不显示"
+fi
 
 # 时区数据库与无线工具（供 LuCI 与运行期能力检测使用）
 if [ -f .config ]; then

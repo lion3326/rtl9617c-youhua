@@ -1,0 +1,10 @@
+{
+	"luci-mod-status-rtl9617c-temp": {
+		"description": "Grant LuCI status overview access to CPU temperature on RTL9617C",
+		"read": {
+			"ubus": {
+				"luci": [ "getTempInfo" ]
+			}
+		}
+	}
+}

@@ -1,9 +1,10 @@
 name: Build RTL9617C 友华固件
-# 2026-12-09: rebuild with upstream rtw89 firmware + 2.5G negotiation fixes
-# 2026-12-08: 重新编译以纳入上游 stability/lock 修复
+# 2026-12-10: 精简为仅编译 youhua_pt1500_h10_2p5g；移除
+#   openclash / ddns-go / adguardhome / ddnsto，保留 passwall；
+#   修复 LuCI 概述页处理器温度显示。
 
 # 云端拉取 crysister/rtl9617c-immortalwrt 源码，缓存工具链与 dl，
-# 四个友华机型用 matrix 并行编译，固件按机型滚动发布到 Release。
+# 只编译 PT1500-H10 2.5G 一款机型，固件发布到 Release。
 env:
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
@@ -19,16 +20,12 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "机型（all=全部4款）"
+        description: "机型（本仓库仅编译 PT1500-H10）"
         required: true
-        default: all
+        default: pt1500-h10
         type: choice
         options:
-          - all
           - pt1500-h10
-          - pt1500-h01
-          - pt1570-h10-cu
-          - pt1570-r10
       ignore_cache:
         description: "忽略缓存强制重编"
         required: false
@@ -48,10 +45,11 @@ on:
   schedule:
     - cron: "0 18 * * 0"
   push:
-    branches: [main]
+    branches: [main, h10-passwall-zh]
     paths:
       - "configs/**"
       - "scripts/**"
+      - "files/**"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -72,17 +70,14 @@ jobs:
       - name: Resolve matrix
         id: set
         env:
-          SELECTED: ${{ inputs.device || 'all' }}
+          SELECTED: ${{ inputs.device || 'pt1500-h10' }}
         run: |
           set -euo pipefail
           ALL='[
-            {"key":"pt1500-h10","profile":"youhua_pt1500_h10_2p5g","name":"友华 PT1500-H10 2.5G"},
-            {"key":"pt1500-h01","profile":"youhua_pt1500_h01_2p5g","name":"友华 PT1500-H01 2.5G"},
-            {"key":"pt1570-h10-cu","profile":"youhua_pt1570_h10_cu_2p5g","name":"友华 PT1570-H10-CU 2.5G"},
-            {"key":"pt1570-r10","profile":"youhua_pt1570_r10_4ge","name":"友华 PT1570-R10 4GE"}
+            {"key":"pt1500-h10","profile":"youhua_pt1500_h10_2p5g","name":"友华 PT1500-H10 2.5G"}
           ]'
           MATRIX=$(echo "$ALL" | jq -c --arg d "$SELECTED" \
-            '{include: [.[] | select($d == "all" or .key == $d)]}')
+            '{include: [.[] | select($d == "all" or $d == "" or .key == $d)]}')
           if [ "$(echo "$MATRIX" | jq -r '.include | length')" -eq 0 ]; then
             echo "::error::未知机型 $SELECTED"
             exit 1

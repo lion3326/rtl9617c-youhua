@@ -1,0 +1,30 @@
+#!/bin/sh
+# CPU temperature reader for LuCI Status -> Overview (luci.getTempInfo).
+#
+# ImmortalWrt's own tempinfo is only installed for ipq/mediatek/qualcommax,
+# so on RTL9617C the LuCI overview shows no processor temperature. This
+# overlay reads the on-die cpu-thermal zone exposed by realtek,taurus-thermal
+# (millidegrees Celsius) and prints it in the format LuCI expects.
+
+THERMAL="/sys/class/thermal"
+cpu_temp=""
+
+# Prefer a zone whose type names the CPU; fall back to the first readable one.
+for zone in "$THERMAL"/thermal_zone*; do
+	[ -r "$zone/temp" ] || continue
+	ztype="$(cat "$zone/type" 2>/dev/null)"
+	raw="$(cat "$zone/temp" 2>/dev/null)"
+	case "$raw" in
+		''|*[!0-9-]*) continue ;;
+	esac
+	case "$ztype" in
+		*cpu*|*CPU*|*soc*|*Soc*|*SOC*) cpu_temp="$raw"; break ;;
+	esac
+	[ -z "$cpu_temp" ] && cpu_temp="$raw"
+done
+
+if [ -n "$cpu_temp" ]; then
+	awk -v t="$cpu_temp" 'BEGIN { printf "CPU: %.1f°C", t / 1000 }'
+else
+	printf 'No temperature info'
+fi
