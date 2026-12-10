@@ -4,12 +4,13 @@
 # 运行目录：上游源码根目录；时机：feeds install 之后、加载 .config 之前
 #
 # 本仓库固定拉取：
-#   luci-app-passwall  —— 只装 LuCI 界面，代理核心由用户自行下载
+#   luci-app-passwall  —— LuCI 界面 + 内置 Xray 核心（INCLUDE_Xray=y）
 # 已移除：openclash、ddnsto（ddns.to）
 #
 # ⚠ 拉进 package/custom 只是让包可被索引；还需要
 #   CONFIG_PACKAGE_<包名>=y 写进 configs/common.config 才会真正编译。
-#   PassWall 的核心开关在 common.config 里显式设为 n（见该文件说明）。
+#   PassWall 核心开关见 common.config：Xray=y，其余核心保持 n。
+#   xray-core 由 INCLUDE_Xray 自动 select，来自锁定的 ImmortalWrt packages feed。
 # ================================================
 
 set -u
