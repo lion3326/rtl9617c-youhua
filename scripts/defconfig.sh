@@ -22,11 +22,16 @@ fi
 
 echo "配置校验通过: $(grep '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.*=y' .config)"
 
-# ---- 代理核心检查：这些不该被编进固件，体积大头 ----
-# 只保留 PassWall 界面，clash/xray/sing-box 等核心均不编译
-# passwall 的 INCLUDE_* 若被打开会带入 xray/sing-box 等核心，这里强制校验
+# ---- 确认 Xray 核心已内置（用户要求：刷机即用，无需自行下载）----
+grep -q '^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y' .config || \
+  echo "::warning::Xray 核心未启用（INCLUDE_Xray 应为 y），固件将不含 xray-core"
+grep -q '^CONFIG_PACKAGE_xray-core=y' .config || \
+  echo "::warning::xray-core 未被选中，检查 packages feed 与 golang/host 依赖"
+
+# ---- 代理核心检查：除 Xray 外，这些核心不该被编进固件（体积大头）----
+# Xray 是本次唯一要内置的核心；其余 sing-box / shadowsocks-rust 等仍关闭
 CORE_SYMS=(
-  "PACKAGE_luci-app-passwall_INCLUDE_Xray"
+  "PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin"
   "PACKAGE_luci-app-passwall_INCLUDE_SingBox"
   "PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client"
   "PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client"
@@ -46,7 +51,7 @@ if [ -n "$BAD" ]; then
   echo "::warning::以下 PassWall 核心被意外选中（会增大固件）:${BAD}"
   echo "::warning::如需精简，请确认 configs/common.config 中对应 INCLUDE_*=n"
 else
-  echo "代理核心校验通过：passwall 未编译核心（用户自行下载）"
+  echo "代理核心校验通过：仅内置 Xray，其余核心未编译"
 fi
 
 # 确认 RTL9617C 专用界面插件 + FXS 底层依赖已在 defconfig 展开后的 .config 中
