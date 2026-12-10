@@ -1,0 +1,4 @@
+# Normalize line endings to LF for shell scripts and configs so GitHub Actions bash can execute them.
+* text=auto eol=lf
+*.sh text eol=lf
+*.config text eol=lf
