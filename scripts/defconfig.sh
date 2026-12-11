@@ -80,7 +80,8 @@ grep -q "^CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y" .config || \
 
 # 确认已移除的插件确实没有被编进固件
 for p in luci-app-openclash luci-app-ddns-go ddns-go luci-app-adguardhome adguardhome \
-         luci-app-ddnsto ddnsto; do
+         luci-app-ddnsto ddnsto \
+         luci-app-qmodem-next qmodem luci-app-qmodem; do
   grep -q "^CONFIG_PACKAGE_${p}=y" .config && \
     echo "::warning::${p} 不应被启用（该构建已移除此插件）"
 done
@@ -88,6 +89,12 @@ done
 # 确认 PassWall 界面已启用
 grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config || \
   echo "::warning::luci-app-passwall 界面未启用"
+# 确认 PassWall 是最新版（diy-part1.sh 应已覆盖 feed 里的 26.11.23 旧版）
+PW_VER=$(grep -m1 '^PKG_VERSION:=' feeds/luci/applications/luci-app-passwall/Makefile 2>/dev/null \
+  | sed 's/.*:=[[:space:]]*//')
+echo "PassWall 版本（feed 源码）: ${PW_VER:-未知}"
+[ "$PW_VER" = "26.12.1" ] || \
+  echo "::warning::PassWall 版本不是预期的 26.12.1（实际 ${PW_VER:-未知}），feed 覆盖可能未生效"
 # 确认 autocore（概览页 CPU 架构/频率 + getCPUInfo/getTempInfo ubus 权限）已启用
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
   echo "::warning::autocore 未启用（概览页将不显示 CPU 架构/频率，且温度 ACL 可能缺失）"

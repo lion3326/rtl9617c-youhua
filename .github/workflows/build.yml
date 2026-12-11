@@ -2,6 +2,8 @@ name: Build RTL9617C 友华固件
 # 2026-12-10: 精简为仅编译 youhua_pt1500_h10_2p5g；移除
 #   openclash / ddns-go / adguardhome / ddnsto，保留 passwall；
 #   修复 LuCI 概述页处理器温度显示。
+# 2026-12-11: PassWall 更新到最新 release（26.12.1-1，覆盖 feed 旧版 26.11.23）；
+#   移除 QModem（不再拉取/索引/选中）。
 
 # 云端拉取 crysister/rtl9617c-immortalwrt 源码，缓存工具链与 dl，
 # 只编译 PT1500-H10 2.5G 一款机型，固件发布到 Release。
@@ -229,19 +231,6 @@ jobs:
           cd "$CACHE_ROOT"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-      - name: Index local QModem feed
-        run: |
-          cd "$CACHE_ROOT"
-          QDIR="package/custom/qmodem-feed"
-          if [ -d "$QDIR/application/qmodem" ]; then
-            echo "src-link qmodem-local $(pwd)/$QDIR" >> feeds.conf.default
-            ./scripts/feeds update qmodem-local
-            ./scripts/feeds install -a -p qmodem-local
-            echo "✅ QModem feed 已索引"
-          else
-            echo "::warning::QModem 源码不存在，跳过索引"
-          fi
 
       - name: Pull plugins (diy-part1.sh)
         run: |
