@@ -95,6 +95,18 @@ PW_VER=$(grep -m1 '^PKG_VERSION:=' feeds/luci/applications/luci-app-passwall/Mak
 echo "PassWall 版本（feed 源码）: ${PW_VER:-未知}"
 [ "$PW_VER" = "26.12.1" ] || \
   echo "::warning::PassWall 版本不是预期的 26.12.1（实际 ${PW_VER:-未知}），feed 覆盖可能未生效"
+
+# ---- honk（Rust/eBPF 透明代理，与 PassWall 并存）----
+grep -q '^CONFIG_PACKAGE_honk=y' .config || \
+  echo "::warning::honk 核心未启用（CONFIG_PACKAGE_honk）"
+grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config || \
+  echo "::warning::luci-app-honk 界面未启用（CONFIG_PACKAGE_luci-app-honk）"
+# BTF 是 honk CO-RE eBPF 的硬依赖：内核配置层与最终 .config 两层都检查
+grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.18 2>/dev/null || \
+  echo "::warning::内核 config-6.18 未开启 DEBUG_INFO_BTF，honk 运行时将无法读取 BTF"
+grep -q '^CONFIG_DEBUG_INFO_BTF=y' .config 2>/dev/null || \
+  echo "::warning::最终 .config 未包含 DEBUG_INFO_BTF，honk 核心可能无法启动"
+echo "honk 校验完成（内核 BTF + 包选中）"
 # 确认 autocore（概览页 CPU 架构/频率 + getCPUInfo/getTempInfo ubus 权限）已启用
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
   echo "::warning::autocore 未启用（概览页将不显示 CPU 架构/频率，且温度 ACL 可能缺失）"

@@ -197,4 +197,30 @@ if [ -f "$OSREL_TPL" ]; then
   echo "✅ os-release 已同步"
 fi
 
+# ------------------------------------------------------------
+# honk 运行依赖：内核内建 BTF（CO-RE eBPF 从 /sys/kernel/btf/vmlinux 读取）。
+# 上游 6.18 默认关闭 DEBUG_INFO / DEBUG_INFO_BTF，这里显式打开。
+# kmod-sched-bpf / kmod-veth 等网络选项由 honk 的 kmod 依赖自动拉起，
+# 只有 BTF 是编译期产物、必须手动开。
+# ------------------------------------------------------------
+KCFG="target/linux/generic/config-6.18"
+if [ -f "$KCFG" ]; then
+  for sym in CONFIG_DEBUG_INFO CONFIG_DEBUG_INFO_BTF; do
+    grep -q "^${sym}=y" "$KCFG" && continue
+    if grep -q "^# ${sym} is not set" "$KCFG"; then
+      sed -i "s|^# ${sym} is not set|${sym}=y|" "$KCFG"
+    elif grep -q "^${sym}=" "$KCFG"; then
+      sed -i "s|^${sym}=.*|${sym}=y|" "$KCFG"
+    else
+      echo "${sym}=y" >> "$KCFG"
+    fi
+    echo "✅ 内核开启 ${sym}=y（honk CO-RE 依赖）"
+  done
+  # DEBUG_INFO_BTF 在部分内核需要 DWARF5；显式收敛避免 Kconfig 回退
+  grep -q '^CONFIG_DEBUG_INFO_DWARF5=y' "$KCFG" || sed -i 's|^# CONFIG_DEBUG_INFO_DWARF5 is not set|CONFIG_DEBUG_INFO_DWARF5=y|' "$KCFG"
+else
+  echo "::error::未找到 $KCFG，无法为 honk 开启内核 BTF"
+  exit 1
+fi
+
 echo "🎉 diy-part2.sh 完成 (author=$FW_AUTHOR)"

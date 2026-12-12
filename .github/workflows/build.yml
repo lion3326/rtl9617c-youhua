@@ -154,6 +154,41 @@ jobs:
           mkdir -p .ccache staging_dir dl
           echo "上游提交: $(git rev-parse --short HEAD)"
 
+      - name: Prepare honk Rust/BPF toolchain
+        # honk 的 eBPF 目标用 nightly + -Zbuild-std=core 编译，链接器为 bpf-linker。
+        # 版本与 chen6969/openwrt-honk 的固定输入保持一致，保证可复现。
+        run: |
+          set -euo pipefail
+          BPF_TOOLCHAIN="nightly-2026-07-20"
+          BPF_LINKER_VER="0.10.4"
+          BPF_LINKER_SHA="4dda77daab6c5f120a468e6d3ede2498f5bd47ece712172cfb7290176d93d015"
+
+          export HOME="${HOME:-/home/runner}"
+          export RUSTUP_HOME="$HOME/.rustup"
+          export CARGO_HOME="$HOME/.cargo"
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain none
+          fi
+          export PATH="$CARGO_HOME/bin:$PATH"
+
+          # nightly 工具链 + rust-src（-Zbuild-std 需要源码组件）
+          rustup toolchain install "$BPF_TOOLCHAIN" --profile minimal --component rust-src
+          rustup component add rust-src --toolchain "$BPF_TOOLCHAIN"
+          echo " honk BPF 工具链: $(rustup run "$BPF_TOOLCHAIN" rustc --version)"
+
+          # bpf-linker（带 SHA256 校验，防止供应链篡改）
+          mkdir -p "$CARGO_HOME/bin"
+          LINKER_ARCHIVE="$CARGO_HOME/bpf-linker-${BPF_LINKER_VER}-x86_64-unknown-linux-musl.tar.zst"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+            --location --retry 5 --retry-all-errors \
+            --output "$LINKER_ARCHIVE" \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VER}/bpf-linker-${BPF_LINKER_VER}-x86_64-unknown-linux-musl.tar.zst"
+          printf '%s  %s\n' "$BPF_LINKER_SHA" "$LINKER_ARCHIVE" | sha256sum -c -
+          tar --zstd -xf "$LINKER_ARCHIVE" -C "$CARGO_HOME/bin"
+          bpf-linker --version
+
       - name: Compute cache keys
         id: cache-key
         run: |

@@ -80,9 +80,50 @@ done <<EOF
 $PLUGINS
 EOF
 
+# ============================================================
+# honk（Rust/eBPF 透明代理）—— 与 PassWall 并存
+#   1) chen6969/openwrt-honk：把 honk 与 luci-app-honk 放进 package/custom
+#   2) honk 的 Makefile include feeds/packages/lang/rust/rust-package.mk，
+#      故用 honk 官方 CI 同款、固定 commit 的 sbwml/packages_lang_rust
+#      覆盖 feeds/packages/lang/rust（保证 rust/host 与工具变量可用）
+# ============================================================
+HONK_FEED_REPO="https://github.com/chen6969/openwrt-honk.git"
+RUST_FEED_REPO="https://github.com/sbwml/packages_lang_rust.git"
+RUST_FEED_COMMIT="2006dff59caa09bc3bc22ffdc84df2aa1c8d0c8a"
+
+honk_tmp="$(mktemp -d)/honk"
+if ! clone "$HONK_FEED_REPO" "$honk_tmp" "main"; then
+  echo "::error::honk feed 拉取失败"
+  FAILED=1
+else
+  for hp in honk luci-app-honk; do
+    if [ -f "$honk_tmp/$hp/Makefile" ]; then
+      rm -rf "$PKG_DIR/$hp"
+      cp -r "$honk_tmp/$hp" "$PKG_DIR/$hp"
+      echo "✅ $hp -> $PKG_DIR/$hp"
+    else
+      echo "::error::honk feed 缺少 $hp/Makefile"
+      FAILED=1
+    fi
+  done
+fi
+
+RUST_FEED_DIR="feeds/packages/lang/rust"
+rm -rf "$RUST_FEED_DIR"
+if ! git clone --quiet "$RUST_FEED_REPO" "$RUST_FEED_DIR" 2>/dev/null; then
+  echo "::error::Rust feed 拉取失败（honk 编译依赖）"
+  FAILED=1
+else
+  git -C "$RUST_FEED_DIR" checkout --quiet --detach "$RUST_FEED_COMMIT" || {
+    echo "::error::Rust feed 切换固定 commit 失败"
+    FAILED=1
+  }
+  echo "✅ Rust feed -> $RUST_FEED_DIR @ ${RUST_FEED_COMMIT}"
+fi
+
 if [ "$FAILED" -ne 0 ]; then
-  echo "::error::插件拉取失败，终止编译以免产出缺少 PassWall 的固件"
+  echo "::error::插件拉取失败，终止编译以免产出缺少 PassWall/honk 的固件"
   exit 1
 fi
 
-echo "diy-part1.sh 完成（PassWall 最新版；已移除 openclash/ddnsto/QModem）"
+echo "diy-part1.sh 完成（PassWall 最新版 + honk；已移除 openclash/ddnsto/QModem）"
