@@ -180,11 +180,11 @@ jobs:
 
           # bpf-linker（带 SHA256 校验，防止供应链篡改）
           mkdir -p "$CARGO_HOME/bin"
-          LINKER_ARCHIVE="$CARGO_HOME/bpf-linker-${BPF_LINKER_VER}-x86_64-unknown-linux-musl.tar.zst"
+          LINKER_ARCHIVE="$CARGO_HOME/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
           curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
             --location --retry 5 --retry-all-errors \
             --output "$LINKER_ARCHIVE" \
-            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VER}/bpf-linker-${BPF_LINKER_VER}-x86_64-unknown-linux-musl.tar.zst"
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VER}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
           printf '%s  %s\n' "$BPF_LINKER_SHA" "$LINKER_ARCHIVE" | sha256sum -c -
           tar --zstd -xf "$LINKER_ARCHIVE" -C "$CARGO_HOME/bin"
           bpf-linker --version
