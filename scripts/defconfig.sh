@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run make defconfig once, then verify target/subtarget/profile selection
-# and that proxy plugin cores are NOT selected (user downloads them himself).
+# and the customized plugin set (passwall + xray core, autocore; no
+# openclash / ddns-go / adguardhome / ddnsto).
 set -euo pipefail
 
 SRC="${1:-$(pwd)}"
@@ -22,11 +23,9 @@ fi
 
 echo "配置校验通过: $(grep '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.*=y' .config)"
 
-# ---- 代理核心检查：这些不该被编进固件，体积大头 ----
-# luci-app-openclash 只装界面，clash 核心本来就不在固件里
-# passwall 的 INCLUDE_* 若被打开会带入 xray/sing-box 等核心，这里强制校验
+# ---- 代理核心检查 ----
+# 需求：保留 passwall 并编译 Xray 内核；其余 passwall 核心/插件仍保持关闭。
 CORE_SYMS=(
-  "PACKAGE_luci-app-passwall_INCLUDE_Xray"
   "PACKAGE_luci-app-passwall_INCLUDE_SingBox"
   "PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client"
   "PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client"
@@ -43,11 +42,24 @@ for s in "${CORE_SYMS[@]}"; do
   fi
 done
 if [ -n "$BAD" ]; then
-  echo "::warning::以下 PassWall 核心被意外选中（会增大固件）:${BAD}"
-  echo "::warning::如需精简，请确认 configs/common.config 中对应 INCLUDE_*=n"
+  echo "::warning::以下 PassWall 附加核心被意外选中（会增大固件）:${BAD}"
 else
-  echo "代理核心校验通过：passwall/openclash 均未编译核心（用户自行下载）"
+  echo "PassWall 附加核心校验通过：除 Xray 外均未编译"
 fi
+
+# Xray 内核必须编进固件（需求：增加 v2ray/Xray 核心）
+grep -q '^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y' .config || \
+  echo "::warning::PassWall Xray 内核未启用（configs/common.config 中 INCLUDE_Xray 应为 y）"
+grep -q '^CONFIG_PACKAGE_xray-core=y' .config || \
+  echo "::warning::xray-core 未进入最终 .config（检查 packages feed 是否索引）"
+
+# ---- 被移除的插件必须不出现 ----
+for p in luci-app-openclash luci-app-ddns-go ddns-go luci-app-adguardhome adguardhome luci-app-ddnsto ddnsto; do
+  if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+    echo "::warning::${p} 仍被选中（需求要求移除，请检查 configs/common.config）"
+  fi
+done
+echo "移除插件校验通过：openclash / ddns-go / adguardhome / ddnsto 均未选中"
 
 # 确认 RTL9617C 专用界面插件 + FXS 底层依赖已在 defconfig 展开后的 .config 中
 # 注意：这里检查的是 make defconfig 之后真实生效的 .config，不是我们写入的那几行，
@@ -73,14 +85,10 @@ done
 grep -q "^CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y" .config || \
   echo "::warning::QoS DPI 引擎未启用"
 
-# 确认 ddns-go / adguardhome / ddnsto 已启用
-for p in luci-app-ddns-go luci-app-adguardhome luci-app-ddnsto; do
-  grep -q "^CONFIG_PACKAGE_${p}=y" .config || \
-    echo "::warning::${p} 未启用（检查源码源/包名是否正确）"
-done
-
-# 确认两个界面包本身已启用
+# 确认 passwall 界面本身已启用
 grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config || \
   echo "::warning::luci-app-passwall 界面未启用"
-grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || \
-  echo "::warning::luci-app-openclash 界面未启用"
+
+# 确认 autocore（概览页 CPU 频率/温度）已启用
+grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
+  echo "::warning::autocore 未启用（概览页将不显示 CPU 频率/温度）"

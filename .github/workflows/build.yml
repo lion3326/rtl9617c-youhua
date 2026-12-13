@@ -1,9 +1,10 @@
-name: Build RTL9617C 友华固件
-# 2026-12-09: rebuild with upstream rtw89 firmware + 2.5G negotiation fixes
-# 2026-12-08: 重新编译以纳入上游 stability/lock 修复
+name: Build RTL9617C 友华固件 (PT1500-H10 / Xray)
 
-# 云端拉取 crysister/rtl9617c-immortalwrt 源码，缓存工具链与 dl，
-# 四个友华机型用 matrix 并行编译，固件按机型滚动发布到 Release。
+# 基于 luxinxin0378-create/rtl9617c-youhua @ 71acdce 的定制分支：
+#   仅编译 youhua_pt1500_h10_2p5g；去掉 openclash/ddns-go/adguardhome/ddnsto；
+#   保留 passwall 并编译 Xray 内核；启用 autocore 修复概览页 CPU 温度显示。
+# 上游源码每次从 crysister/rtl9617c-immortalwrt master 拉取，工具链与 dl 走缓存。
+
 env:
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
@@ -18,17 +19,6 @@ env:
 on:
   workflow_dispatch:
     inputs:
-      device:
-        description: "机型（all=全部4款）"
-        required: true
-        default: all
-        type: choice
-        options:
-          - all
-          - pt1500-h10
-          - pt1500-h01
-          - pt1570-h10-cu
-          - pt1570-r10
       ignore_cache:
         description: "忽略缓存强制重编"
         required: false
@@ -45,10 +35,8 @@ on:
         options:
           - "true"
           - "false"
-  schedule:
-    - cron: "0 18 * * 0"
   push:
-    branches: [main]
+    branches: [pt1500-h10-xray]
     paths:
       - "configs/**"
       - "scripts/**"
@@ -59,7 +47,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: rtl9617c-youhua-${{ github.ref }}
+  group: rtl9617c-youhua-pt1500-h10-xray-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -69,25 +57,18 @@ jobs:
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
     steps:
-      - name: Resolve matrix
+      - name: Resolve matrix (H10 only)
         id: set
-        env:
-          SELECTED: ${{ inputs.device || 'all' }}
         run: |
           set -euo pipefail
-          ALL='[
-            {"key":"pt1500-h10","profile":"youhua_pt1500_h10_2p5g","name":"友华 PT1500-H10 2.5G"},
-            {"key":"pt1500-h01","profile":"youhua_pt1500_h01_2p5g","name":"友华 PT1500-H01 2.5G"},
-            {"key":"pt1570-h10-cu","profile":"youhua_pt1570_h10_cu_2p5g","name":"友华 PT1570-H10-CU 2.5G"},
-            {"key":"pt1570-r10","profile":"youhua_pt1570_r10_4ge","name":"友华 PT1570-R10 4GE"}
-          ]'
-          MATRIX=$(echo "$ALL" | jq -c --arg d "$SELECTED" \
-            '{include: [.[] | select($d == "all" or .key == $d)]}')
-          if [ "$(echo "$MATRIX" | jq -r '.include | length')" -eq 0 ]; then
-            echo "::error::未知机型 $SELECTED"
-            exit 1
-          fi
+          cat <<'JSON' > matrix.json
+          {"include":[
+            {"key":"pt1500-h10","profile":"youhua_pt1500_h10_2p5g","name":"友华 PT1500-H10 2.5G"}
+          ]}
+          JSON
+          MATRIX=$(jq -c . matrix.json)
           echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "本次仅编译: ${MATRIX}"
 
   build:
     name: Build ${{ matrix.name }}
@@ -172,7 +153,6 @@ jobs:
           echo "safe_ref=${SAFE_REF}" >> "$GITHUB_OUTPUT"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "缓存键: ${KEY}"
-          # build_dir 缓存键：源码 commit + 机型 + 配置内容 hash（配置变则缓存自动失效）
           CFG_HASH=$(cat "$GITHUB_WORKSPACE/configs/common.config" \
             "$GITHUB_WORKSPACE/configs/${{ matrix.profile }}.config" \
             "$GITHUB_WORKSPACE/scripts/diy-part1.sh" \
@@ -219,8 +199,6 @@ jobs:
           mkdir -p tmp
           echo 1 > tmp/.build
           echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
-          # 仅当 build_dir 精确命中（源码 commit + 机型 + 配置 hash 全一致）时刷新编译戳；
-          # 部分命中或 miss 时让 make 自行判断，避免配置变化却沿用旧目标文件
           if [ "${{ steps.builddir-restore.outputs.cache-hit }}" = "true" ]; then
             echo "build_dir 精确命中：刷新 stamp 时间戳"
             find build_dir -type f -name '.*built*' -print0 2>/dev/null | xargs -0 -r touch || true
@@ -454,16 +432,18 @@ jobs:
         run: |
           set -euo pipefail
           STAMP=$(date +%Y%m%d-%H%M)
-          TAG="rtl9617c-youhua-${{ matrix.key }}-${STAMP}"
+          TAG="rtl9617c-youhua-${{ matrix.key }}-xray-${STAMP}"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "mark_prefix=rtl9617c-youhua-${{ matrix.key }}" >> "$GITHUB_OUTPUT"
           {
-            echo "## RTL9617C 友华固件 - ${{ matrix.name }}"
+            echo "## RTL9617C 友华固件 - ${{ matrix.name }}（定制版）"
             echo ""
             echo "| 项目 | 详情 |"
             echo "|------|------|"
             echo "| 机型 | \`${{ matrix.name }}\` |"
             echo "| Profile | \`${{ matrix.profile }}\` |"
+            echo "| 定制内容 | 保留 PassWall + Xray 内核；移除 OpenClash/ddns-go/AdGuardHome/ddnsto；启用 autocore 修复概览页 CPU 温度显示 |"
+            echo "| 基线 | luxinxin0378-create/rtl9617c-youhua @ 71acdce |"
             echo "| 上游 | ${SOURCE_REPO} |"
             echo "| 分支 | \`${UPSTREAM_REF}\` |"
             echo "| 提交 | \`${{ steps.cache-key.outputs.commit }}\` |"
