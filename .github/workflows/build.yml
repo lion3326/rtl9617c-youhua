@@ -242,6 +242,25 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: Fix rust LLVM CI download (upstream artifact 404)
+        run: |
+          cd "$CACHE_ROOT"
+          set -euo pipefail
+          RUST_MK="feeds/packages/lang/rust/Makefile"
+          if [ ! -f "$RUST_MK" ]; then
+            echo "::warning::未找到 $RUST_MK，跳过 rust LLVM 修复"
+            exit 0
+          fi
+          if grep -q -- '--set=llvm.download-ci-llvm=true' "$RUST_MK"; then
+            sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' "$RUST_MK"
+            echo "已将 rust 改为本地编译 LLVM（download-ci-llvm=false）"
+          fi
+          grep -n 'download-ci-llvm' "$RUST_MK"
+          if grep -q -- '--set=llvm.download-ci-llvm=true' "$RUST_MK"; then
+            echo "::error::rust 仍启用 LLVM CI 下载，可能再次 404"
+            exit 1
+          fi
+
       - name: Index local QModem feed
         run: |
           cd "$CACHE_ROOT"
