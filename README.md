@@ -9,22 +9,24 @@
 | 友华 PT1500-H10 | `youhua_pt1500_h10_2p5g` | 2.5G | 带 FXS 电话口 |
 | 友华 PT1500-H01 | `youhua_pt1500_h01_2p5g` | 2.5G | 无电话口精简版 |
 | 友华 PT1570-H10-CU | `youhua_pt1570_h10_cu_2p5g` | 2.5G | Wi-Fi 6 硬件加速 |
+| 友华 PT1570-H10-CT | `youhua_pt1570_h10_ct_2p5g` | 2.5G | 中国电信版 Wi-Fi 6 硬件加速 |
 | 友华 PT1570-R10 | `youhua_pt1570_r10_4ge` | 4GE | Wi-Fi 6 硬件加速 |
 
-> PT1500 两款固件通用（H10 版多编进电话口驱动）；PT1570 两款网口不同，**固件不通用**，请勿刷错。
+> PT1500 两款固件通用（H10 版多编进电话口驱动）；PT1570 各款网口不同，**固件不通用**，请勿刷错。
 
 ## 内置插件
 
 - **RTL9617C 专属**：PON/ONU 管理、PE 协处理器看板、智能硬件流控 v2（含 VPN 硬件加速、流量镜像、防火墙）
-- **代理界面**：`luci-app-passwall` + `luci-app-openclash` 的 **LuCI 界面已内置**
+- **代理界面**：仅 `luci-app-openclash` 的 **LuCI 界面**（PassWall 及其核心已移除）
+- **其他**：QModem 蜂窝模组管理、ddns-go、Argon 主题、中文界面、autocore、htop
 
-> **注意**：为控制体积，PassWall / OpenClash 的**代理核心（xray、sing-box、clash 等）均未编译进固件**。刷机后需在插件里自行下载/上传核心，否则无法科学上网。这样做固件体积能小 20–40 MB。
+> **注意**：OpenClash 的**代理核心（clash/mihomo 等）未编译进固件**。刷机后需在插件里自行下载/上传核心，否则无法使用。PassWall 及其核心（Xray、Sing-Box 等）与 ddnsto 已从配置中移除。
 
 ## 怎么编译
 
 1. 打开本仓库 **Actions** → 左侧选 **Build RTL9617C 友华固件**。
 2. 点 **Run workflow**：
-   - `device`：选 `all` 一次编全部 4 款，或单独选一个机型；
+   - `device`：选 `all` 一次编全部 5 款，或单独选一个机型；
    - `ignore_cache`：默认 `false`（用缓存加速），想强制全量重编选 `true`；
    - `upload_release`：默认 `true`，产物发到 Release。
 3. 跑完后到 **Releases** 下载对应机型的固件，或在本次 Actions 页面底部下载 Artifacts。

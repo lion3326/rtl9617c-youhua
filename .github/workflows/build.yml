@@ -1,5 +1,5 @@
 name: Build RTL9617C 友华固件
-# 2026-12-14: rebuild with PassWall cores (xray/sing-box/...) bundled into firmware
+# 2026-12-22: remove PassWall + cores and ddnsto from firmware configs
 # 2026-12-09: rebuild with upstream rtw89 firmware + 2.5G negotiation fixes
 # 2026-12-08: 重新编译以纳入上游 stability/lock 修复
 

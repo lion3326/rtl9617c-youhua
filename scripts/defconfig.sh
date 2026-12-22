@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run make defconfig once, then verify target/subtarget/profile selection
-# and report which PassWall proxy cores are enabled by configs/common.config.
+# and check that optional packages selected in configs/common.config survived.
 set -euo pipefail
 
 SRC="${1:-$(pwd)}"
@@ -21,32 +21,6 @@ if [ "$N" -ne 1 ]; then
 fi
 
 echo "配置校验通过: $(grep '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.*=y' .config)"
-
-# ---- 代理核心状态（按配置决定，不是错误）----
-# configs/common.config 现已默认把 PassWall 核心编进固件，
-# 这里只列出实际生效的核心，便于核对；OpenClash 仍只装界面。
-CORE_SYMS=(
-  "PACKAGE_luci-app-passwall_INCLUDE_Xray"
-  "PACKAGE_luci-app-passwall_INCLUDE_SingBox"
-  "PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client"
-  "PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client"
-  "PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin"
-  "PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs"
-  "PACKAGE_luci-app-passwall_INCLUDE_Geoview"
-  "PACKAGE_luci-app-passwall_INCLUDE_SmartDNS"
-  "PACKAGE_luci-app-passwall_INCLUDE_Haproxy"
-)
-ENABLED=""
-for s in "${CORE_SYMS[@]}"; do
-  if grep -q "^CONFIG_${s}=y" .config; then
-    ENABLED="${ENABLED} ${s}"
-  fi
-done
-if [ -n "$ENABLED" ]; then
-  echo "✅ PassWall 核心已编入固件:${ENABLED}"
-else
-  echo "ℹ️ PassWall 核心未编入固件（如需启用请检查 configs/common.config 的 INCLUDE_*）"
-fi
 
 # 确认 RTL9617C 专用界面插件 + FXS 底层依赖已在 defconfig 展开后的 .config 中
 # 注意：这里检查的是 make defconfig 之后真实生效的 .config，不是我们写入的那几行，
@@ -72,17 +46,23 @@ done
 grep -q "^CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y" .config || \
   echo "::warning::QoS DPI 引擎未启用"
 
-# 确认 ddns-go / ddnsto 已启用
-for p in luci-app-ddns-go luci-app-ddnsto; do
+# 确认 ddns-go 已启用（ddnsto 已移除）
+for p in luci-app-ddns-go; do
   grep -q "^CONFIG_PACKAGE_${p}=y" .config || \
     echo "::warning::${p} 未启用（检查源码源/包名是否正确）"
 done
 
-# 确认两个界面包本身已启用
-grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config || \
-  echo "::warning::luci-app-passwall 界面未启用"
+# 确认 OpenClash 界面已启用（PassWall 已移除）
 grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || \
   echo "::warning::luci-app-openclash 界面未启用"
+
+# 确认 PassWall 及其核心确实没有编入固件
+if grep -qE '^(CONFIG_PACKAGE_luci-app-passwall(_INCLUDE_[A-Za-z0-9_]+)?)=y' .config; then
+  echo "::warning::检测到 PassWall 相关包仍被启用："
+  grep -E '^(CONFIG_PACKAGE_luci-app-passwall(_INCLUDE_[A-Za-z0-9_]+)?)=y' .config
+else
+  echo "✅ PassWall 及其核心未编入固件"
+fi
 
 # 确认 autocore（概览页 CPU 频率/温度）已启用
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
