@@ -107,9 +107,13 @@ jobs:
             --jq '[.[] | select(.prerelease == false)][0].body // empty' 2>/dev/null || true)
           LAST_STATE=$(printf '%s' "$LAST_BODY" \
             | grep -oP '(?<=<!-- build-state: ).*?(?= -->)' | head -1 || true)
-          PREV_UP=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"upstream":"\([^"]*\)".*/\1/p')
-          PREV_OC=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"openclash":"\([^"]*\)".*/\1/p')
-          PREV_QM=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"qmodem":"\([^"]*\)".*/\1/p')
+          # 去掉引号后按 key:value 用 bash 参数展开解析，兼容带引号/不带引号的标记
+          STATE_CLEAN=${LAST_STATE//\"/}
+          PREV_UP=${STATE_CLEAN#*upstream:}; PREV_UP=${PREV_UP%%,*}
+          PREV_OC=${STATE_CLEAN#*openclash:}; PREV_OC=${PREV_OC%%,*}
+          PREV_QM=${STATE_CLEAN#*qmodem:}; PREV_QM=${PREV_QM%%\}*}
+          # 标记缺失或格式异常时清空，按"首次编译"处理
+          case "$PREV_UP" in ""|*"{"*) PREV_UP=""; PREV_OC=""; PREV_QM="";; esac
 
           BUILD="false"; REASON=""
           if [ "$EVENT" != "schedule" ]; then
@@ -613,6 +617,10 @@ jobs:
         id: tag
         if: >-
           ${{ env.UPLOAD_RELEASE == 'true' && steps.organize.outputs.status == 'success' }}
+        env:
+          # 通过 env 传入，避免 JSON 里的双引号被 bash 直接展开吃掉
+          BUILD_STATE: ${{ needs.check-updates.outputs.state }}
+          TRIGGER_REASON: ${{ needs.check-updates.outputs.reason }}
         run: |
           set -euo pipefail
           STAMP=$(date +%Y%m%d-%H%M)
@@ -631,10 +639,10 @@ jobs:
             echo "| 提交 | \`${{ steps.cache-key.outputs.commit }}\` |"
             echo "| OpenClash 版本 | \`${{ needs.check-updates.outputs.openclash_version }}\` |"
             echo "| QModem 提交 | \`${{ needs.check-updates.outputs.qmodem_commit }}\` |"
-            echo "| 触发原因 | ${{ needs.check-updates.outputs.reason }} |"
+            echo "| 触发原因 | ${TRIGGER_REASON} |"
             echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d %H:%M:%S')} (Asia/Shanghai) |"
             echo ""
-            echo "<!-- build-state: ${{ needs.check-updates.outputs.state }} -->"
+            echo "<!-- build-state: ${BUILD_STATE} -->"
             echo ""
             echo "### 固件文件校验"
             echo '```'
