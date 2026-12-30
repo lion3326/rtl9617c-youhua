@@ -51,8 +51,8 @@ on:
           - "true"
           - "false"
   schedule:
-    # 每日 10:00 UTC = 18:00（Asia/Shanghai）例行检查上游源码与插件更新
-    - cron: "0 10 * * *"
+    # 每日 19:00 UTC = 次日 03:00（Asia/Shanghai）例行检查上游源码与插件更新
+    - cron: "0 19 * * *"
   push:
     branches: [main]
     paths:

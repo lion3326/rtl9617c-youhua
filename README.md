@@ -33,7 +33,7 @@
 
 **Release 版本规则**：每次编译生成一条**独立 Release**（tag 带时间戳，如 `rtl9617c-youhua-pt1500-h10-20261207-1745`）。最新那条标记为**正式版**（醒目、带 Latest 标记），之前的历史版本自动转为**预发布**保留（灰色标记，仍可下载用于回退）。认准没有 "Pre-release" 标签的那条就是最新固件。
 
-另外：**每日 18:00（UTC+8）自动检查一次**上游源码（`crysister/rtl9617c-immortalwrt`）和插件（OpenClash 最新 Release、QModem main）是否有更新——有更新才自动全量编译并发 Release，无更新则跳过（不浪费 Actions 额度），检查结果写在当次 Actions 运行的 Summary 里。修改 `configs/`、`scripts/` 或 workflow 也会立即触发。如需「每日无条件编译」，在仓库 **Settings → Secrets and variables → Actions → Variables** 新建 `FORCE_DAILY_BUILD=true` 即可。
+另外：**每日凌晨 03:00（UTC+8）自动检查一次**上游源码（`crysister/rtl9617c-immortalwrt`）和插件（OpenClash 最新 Release、QModem main）是否有更新——有更新才自动全量编译并发 Release，无更新则跳过（不浪费 Actions 额度），检查结果写在当次 Actions 运行的 Summary 里。修改 `configs/`、`scripts/` 或 workflow 也会立即触发。如需「每日无条件编译」，在仓库 **Settings → Secrets and variables → Actions → Variables** 新建 `FORCE_DAILY_BUILD=true` 即可。
 
 ## 缓存机制（为什么这样更快）
 
