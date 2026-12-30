@@ -275,12 +275,11 @@ jobs:
           # build_dir 缓存键：源码 commit + 机型 + 配置内容 hash（配置变则缓存自动失效）
           CFG_HASH=$(cat "$GITHUB_WORKSPACE/configs/common.config" \
             "$GITHUB_WORKSPACE/configs/${{ matrix.profile }}.config" \
-            "$GITHUB_WORKSPACE/configs/dts/rtl9617c-pt1570-r10-4ge.dts" \
-            "$GITHUB_WORKSPACE/configs/ucode/mac80211.uc" \
             "$GITHUB_WORKSPACE/configs/static/etc/config/system" \
             "$GITHUB_WORKSPACE/configs/static/etc/config/luci" \
             "$GITHUB_WORKSPACE/scripts/diy-part1.sh" \
-            "$GITHUB_WORKSPACE/scripts/diy-part2.sh" 2>/dev/null | sha256sum | cut -c1-10)
+            "$GITHUB_WORKSPACE/scripts/diy-part2.sh" \
+            "$GITHUB_WORKSPACE/.github/workflows/build.yml" 2>/dev/null | sha256sum | cut -c1-10)
           BD_KEY="rtl9617c-${SOURCE_SLUG}-builddir-${SAFE_REF}-${COMMIT}-${{ matrix.key }}-${CFG_HASH}"
           echo "builddir-key=${BD_KEY}" >> "$GITHUB_OUTPUT"
           echo "builddir-restore=rtl9617c-${SOURCE_SLUG}-builddir-${SAFE_REF}-${{ matrix.key }}-" >> "$GITHUB_OUTPUT"
@@ -393,30 +392,43 @@ jobs:
           cd "$CACHE_ROOT"
           bash "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
 
-      - name: Install fixed config files (static, no scripts/patches)
+      - name: Apply wireless defaults patch (SSID split + country CN)
         env:
           PROFILE: ${{ matrix.profile }}
         run: |
           cd "$CACHE_ROOT"
-          # 1) R10 设备树：补 WiFi LED（完整文件固化，仅 R10）
-          DTS="target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts"
-          SRC_DTS="$GITHUB_WORKSPACE/configs/dts/rtl9617c-pt1570-r10-4ge.dts"
-          if [ "$PROFILE" = "youhua_pt1570_r10_4ge" ] && [ -f "$SRC_DTS" ]; then
-            cp -f "$SRC_DTS" "$DTS"
-            grep -q 'LED_WLAN_5G' "$DTS" || { echo "::error::固化 DTS 缺少 WiFi LED 定义"; exit 1; }
-            echo "✅ R10 DTS 已固化（WiFi LED）"
-            find build_dir -path '*rtl9617c*' -type f \( -name '*.dtb' -o -name '*.dtb.o' \) -print0 2>/dev/null | xargs -0 -r rm -f || true
+          # R10 设备树 WiFi LED 已并入上游（taurus/dts），这里只做存在性校验
+          if [ "$PROFILE" = "youhua_pt1570_r10_4ge" ]; then
+            DTS="target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts"
+            if [ -f "$DTS" ] && grep -q 'LED_WLAN_5G' "$DTS"; then
+              echo "✅ 上游 R10 DTS 已包含 WiFi LED，无需固化"
+            else
+              echo "::warning::上游 R10 DTS 缺少 WiFi LED 定义"
+            fi
           fi
-          # 2) 无线配置生成器：默认 SSID 按 2.4G/5G 区分 + 国家码 CN（完整文件固化）
+          # 无线配置生成器：对上游新版 mac80211.uc 做定点补丁
+          # （默认 SSID 按 2.4G/5G 区分 + 无国家码时回退 CN，否则 5G 默认不启用）
           UC="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
-          SRC_UC="$GITHUB_WORKSPACE/configs/ucode/mac80211.uc"
-          if [ -f "$SRC_UC" ] && [ -f "$UC" ]; then
-            cp -f "$SRC_UC" "$UC"
-            grep -q 'ImmortalWrt_2.4G' "$UC" || { echo "::error::固化 mac80211.uc 缺少 SSID 区分"; exit 1; }
-            echo "✅ mac80211.uc 已固化（SSID 区分 + 国家码 CN）"
-          else
-            echo "::error::未找到 $UC 或固化文件 $SRC_UC"; exit 1
-          fi
+          [ -f "$UC" ] || { echo "::error::未找到 $UC"; exit 1; }
+          python3 - <<'PYEOF'
+          p = "package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
+          s = open(p, encoding="utf-8").read()
+          old_c = "if (!country && band_name != '2g')"
+          new_c = "country = country || 'CN';\n\t\tif (!country && band_name != '2g')"
+          assert s.count(old_c) == 1, "country patch anchor not found"
+          s = s.replace(old_c, new_c)
+          old_s = 'set ${si}.ssid=\'${defaults?.ssid || "ImmortalWrt"}\''
+          new_s = ('set ${si}.ssid=\'${defaults?.ssid || '
+                   '(band_name == "5g" ? "ImmortalWrt_5G" : '
+                   'band_name == "2g" ? "ImmortalWrt_2.4G" : "ImmortalWrt")}\'')
+          assert s.count(old_s) == 1, "ssid patch anchor not found"
+          s = s.replace(old_s, new_s)
+          open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("patched ok")
+          PYEOF
+          grep -q 'ImmortalWrt_2.4G' "$UC" || { echo "::error::mac80211.uc 补丁未生效（SSID）"; exit 1; }
+          grep -q "country = country || 'CN'" "$UC" || { echo "::error::mac80211.uc 补丁未生效（国家码）"; exit 1; }
+          echo "✅ mac80211.uc 已打补丁（SSID 分频段 + 国家码回退 CN）"
 
       - name: Validate configuration
         run: |
@@ -513,7 +525,7 @@ jobs:
               try_build "verbose" -j1 V=s
             fi
           fi
-          FIRMWARE_DIR=bin/targets/rtl9617c/generic
+          FIRMWARE_DIR=bin/targets/taurus/generic
           ITB_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -name '*.itb' -type f 2>/dev/null | wc -l)
           if [ "$ITB_COUNT" -lt 1 ]; then
             echo "::group::失败定位"
@@ -564,7 +576,7 @@ jobs:
         id: organize
         if: ${{ steps.compile.outputs.status == 'success' }}
         run: |
-          cd "$CACHE_ROOT/bin/targets/rtl9617c/generic"
+          cd "$CACHE_ROOT/bin/targets/taurus/generic"
           rm -rf packages
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
