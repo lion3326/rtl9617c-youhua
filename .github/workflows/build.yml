@@ -1,10 +1,13 @@
 name: Build RTL9617C 友华固件
+# 2026-12-30: 新增每日自动检查（上游源码 + OpenClash/QModem 插件版本），有更新才编译
 # 2026-12-22: remove PassWall + cores and ddnsto from firmware configs
 # 2026-12-09: rebuild with upstream rtw89 firmware + 2.5G negotiation fixes
-# 2026-12-08: 重新编译以纳入上游 stability/lock 修复
 
 # 云端拉取 crysister/rtl9617c-immortalwrt 源码，缓存工具链与 dl，
 # 五个友华机型用 matrix 并行编译，固件按机型滚动发布到 Release。
+# 定时任务由 check-updates 把关：与最近一次 Release 记录的状态比对，
+# 上游 commit / 插件版本有变化才触发编译，否则整单跳过（省 Actions 额度）。
+# 如需"每日无条件编译"，在仓库 Settings > Variables 建 FORCE_DAILY_BUILD=true。
 env:
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
@@ -48,7 +51,8 @@ on:
           - "true"
           - "false"
   schedule:
-    - cron: "0 18 * * 0"
+    # 每日 10:00 UTC = 18:00（Asia/Shanghai）例行检查上游源码与插件更新
+    - cron: "0 10 * * *"
   push:
     branches: [main]
     paths:
@@ -65,8 +69,101 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ------------------------------------------------------------------
+  # check-updates：比对「上游源码 commit + 插件版本」与最近一次 Release
+  # 记录的构建状态（release body 里的 <!-- build-state: {...} -->）。
+  # 定时触发且无任何变化 -> should_build=false，后续任务整体跳过。
+  # 手动触发 / push 触发 / 找不到历史状态 / FORCE_DAILY_BUILD=true -> 必编译。
+  # ------------------------------------------------------------------
+  check-updates:
+    name: 检查上游源码与插件更新
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      upstream_commit: ${{ steps.check.outputs.upstream_commit }}
+      upstream_short: ${{ steps.check.outputs.upstream_short }}
+      openclash_version: ${{ steps.check.outputs.openclash_version }}
+      qmodem_commit: ${{ steps.check.outputs.qmodem_commit }}
+      state: ${{ steps.check.outputs.state }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - name: Compare upstream & plugin state with last release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          FORCE_DAILY: ${{ vars.FORCE_DAILY_BUILD || 'false' }}
+        run: |
+          set -euo pipefail
+
+          UP_FULL=$(git ls-remote https://github.com/crysister/rtl9617c-immortalwrt.git refs/heads/master | cut -f1)
+          UP_SHORT=${UP_FULL:0:7}
+          OC_VER=$(gh api repos/vernesong/OpenClash/releases/latest --jq .tag_name 2>/dev/null || echo "unknown")
+          QM_FULL=$(git ls-remote https://github.com/FUjr/QModem.git refs/heads/main | cut -f1 || echo "unknown")
+
+          # 最近一次正式 Release（旧版本已被自动转 prerelease）的构建状态
+          LAST_BODY=$(gh api "repos/${REPO}/releases?per_page=10" \
+            --jq '[.[] | select(.prerelease == false)][0].body // empty' 2>/dev/null || true)
+          LAST_STATE=$(printf '%s' "$LAST_BODY" \
+            | grep -oP '(?<=<!-- build-state: ).*?(?= -->)' | head -1 || true)
+          PREV_UP=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"upstream":"\([^"]*\)".*/\1/p')
+          PREV_OC=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"openclash":"\([^"]*\)".*/\1/p')
+          PREV_QM=$(printf '%s' "$LAST_STATE" | sed -n 's/.*"qmodem":"\([^"]*\)".*/\1/p')
+
+          BUILD="false"; REASON=""
+          if [ "$EVENT" != "schedule" ]; then
+            BUILD="true"; REASON="手动/push 触发，直接编译"
+          elif [ "$FORCE_DAILY" = "true" ]; then
+            BUILD="true"; REASON="FORCE_DAILY_BUILD=true：每日无条件编译"
+          elif [ -z "$PREV_UP" ]; then
+            BUILD="true"; REASON="未找到上次构建记录，执行首次编译"
+          else
+            [ "$UP_FULL" != "$PREV_UP" ] && { BUILD="true"; REASON="上游源码更新 ${PREV_UP:0:7} -> ${UP_SHORT}"; }
+            if [ -n "$OC_VER" ] && [ "$OC_VER" != "unknown" ] && [ "$OC_VER" != "$PREV_OC" ]; then
+              BUILD="true"; REASON="${REASON:+$REASON；}OpenClash 新版本 ${PREV_OC:-无} -> $OC_VER"
+            fi
+            if [ -n "$QM_FULL" ] && [ "$QM_FULL" != "unknown" ] && [ "$QM_FULL" != "$PREV_QM" ]; then
+              BUILD="true"; REASON="${REASON:+$REASON；}QModem 更新 ${PREV_QM:0:7} -> ${QM_FULL:0:7}"
+            fi
+            [ "$BUILD" = "false" ] && REASON="上游源码与插件均无变动，跳过本次编译"
+          fi
+
+          STATE="{\"upstream\":\"$UP_FULL\",\"openclash\":\"$OC_VER\",\"qmodem\":\"$QM_FULL\"}"
+          {
+            echo "should_build=$BUILD"
+            echo "upstream_commit=$UP_FULL"
+            echo "upstream_short=$UP_SHORT"
+            echo "openclash_version=$OC_VER"
+            echo "qmodem_commit=$QM_FULL"
+            echo "state=$STATE"
+            echo "reason=$REASON"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### 🔍 每日更新检查报告"
+            echo ""
+            echo "| 项目 | 上次构建 | 当前最新 | 状态 |"
+            echo "|------|----------|----------|------|"
+            [ -n "$PREV_UP" ] && P_UP="${PREV_UP:0:7}" || P_UP="无"
+            [ -n "$PREV_OC" ] && P_OC="$PREV_OC" || P_OC="无"
+            [ -n "$PREV_QM" ] && P_QM="${PREV_QM:0:7}" || P_QM="无"
+            [ "$UP_FULL" != "$PREV_UP" ] && S="🆕 有更新" || S="✅ 无变化"
+            echo "| 上游源码 immortalwrt | \`$P_UP\` | \`$UP_SHORT\` | $S |"
+            [ "$OC_VER" != "$PREV_OC" ] && S="🆕 新版本" || S="✅ 无变化"
+            echo "| luci-app-openclash | \`$P_OC\` | \`$OC_VER\` | $S |"
+            [ "$QM_FULL" != "$PREV_QM" ] && S="🆕 有更新" || S="✅ 无变化"
+            echo "| QModem feed | \`$P_QM\` | \`${QM_FULL:0:7}\` | $S |"
+            echo ""
+            echo "**结论：$REASON**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "$REASON"
+
   prepare:
     name: Resolve device matrix
+    needs: check-updates
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
@@ -94,7 +191,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.name }}
-    needs: prepare
+    needs: [check-updates, prepare]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -440,12 +537,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save build cache
+        # 用精确 key 保存（不带 -final 后缀），下次同 commit 可直接精确命中，
+        # 跳过工具链重建，进一步缩短编译时间
         if: >-
           ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.cache-restore.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          key: ${{ steps.cache-key.outputs.key }}-final
+          key: ${{ steps.cache-key.outputs.key }}
           path: |
             ${{ env.CACHE_ROOT }}/.ccache
             ${{ env.CACHE_ROOT }}/staging_dir/host*
@@ -518,7 +617,12 @@ jobs:
             echo "| 上游 | ${SOURCE_REPO} |"
             echo "| 分支 | \`${UPSTREAM_REF}\` |"
             echo "| 提交 | \`${{ steps.cache-key.outputs.commit }}\` |"
+            echo "| OpenClash 版本 | \`${{ needs.check-updates.outputs.openclash_version }}\` |"
+            echo "| QModem 提交 | \`${{ needs.check-updates.outputs.qmodem_commit }}\` |"
+            echo "| 触发原因 | ${{ needs.check-updates.outputs.reason }} |"
             echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d %H:%M:%S')} (Asia/Shanghai) |"
+            echo ""
+            echo "<!-- build-state: ${{ needs.check-updates.outputs.state }} -->"
             echo ""
             echo "### 固件文件校验"
             echo '```'
